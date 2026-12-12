@@ -171,16 +171,22 @@ if (files.length === 0) {
 
 const catalogs = await unshippedCatalogTexts();
 
-function leaksOf(texts: Fixture[]): string[] {
+// Catalog values are serialized as whole strings. Substrings such as
+// "En relation" in "Open Relationship" do not indicate a leaked locale.
+function shipsCatalogValue(file: BundleFile, text: string): boolean {
+	return ['"', "'", "`"].some((quote) => shipsIn(file, quote + text + quote));
+}
+
+function leaksOf(texts: Fixture[], matches = shipsIn): string[] {
 	return texts.flatMap(({ text, source }) =>
 		files
-			.filter((file) => shipsIn(file, text))
+			.filter((file) => matches(file, text))
 			.map((file) => `build/${file.path}: "${text}" from ${source}`),
 	);
 }
 
 const fixtureLeaks = leaksOf(fixtures);
-const catalogLeaks = leaksOf(catalogs);
+const catalogLeaks = leaksOf(catalogs, shipsCatalogValue);
 if (fixtureLeaks.length > 0) {
 	console.error("error: demo fixture text ships in the release build");
 	for (const leak of fixtureLeaks) console.error(`  ${leak}`);
