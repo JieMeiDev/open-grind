@@ -1,0 +1,74 @@
+name: Build iOS IPA
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build-ios:
+    name: Build unsigned iOS IPA
+    runs-on: xcode-27
+    timeout-minutes: 120
+
+    steps:
+      - name: Check out source (including submodules)
+        uses: actions/checkout@v4
+        with:
+          submodules: recursive
+          persist-credentials: false
+
+      - name: Select the exact Xcode version required by Open Grind
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          for developer_dir in \
+            "/Applications/Xcode_27.0.0.app/Contents/Developer" \
+            "/Applications/Xcode_27.0.app/Contents/Developer"; do
+            if [[ -d "$developer_dir" ]]; then
+              sudo xcode-select --switch "$developer_dir"
+              break
+            fi
+          done
+
+          xcodebuild -version
+          sdk_build="$(xcrun --sdk iphoneos --show-sdk-build-version)"
+          echo "iOS SDK build: $sdk_build"
+          test "$sdk_build" = "24A430"
+
+      - name: Install Nix with flakes enabled
+        uses: cachix/install-nix-action@v31
+        with:
+          github_access_token: ${{ secrets.GITHUB_TOKEN }}
+          extra_nix_config: |
+            experimental-features = nix-command flakes
+
+      - name: Build the sideload IPA
+        run: nix run .#build-ios
+
+      - name: Locate IPA and calculate SHA-256
+        id: ipa
+        shell: bash
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          ipa_files=(src-tauri/target/release/artifacts/*.ipa)
+
+          if (( ${#ipa_files[@]} != 1 )); then
+            echo "Expected exactly one IPA, found ${#ipa_files[@]}."
+            ls -lah src-tauri/target/release/artifacts/ || true
+            exit 1
+          fi
+
+          echo "path=${ipa_files[0]}" >> "$GITHUB_OUTPUT"
+          shasum -a 256 "${ipa_files[0]}"
+
+      - name: Upload IPA artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: open-grind-ios-unsigned
+          path: ${{ steps.ipa.outputs.path }}
+          if-no-files-found: error
+          retention-days: 7
