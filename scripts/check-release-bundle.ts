@@ -174,7 +174,16 @@ const catalogs = await unshippedCatalogTexts();
 // Catalog values are serialized as whole strings. Substrings such as
 // "En relation" in "Open Relationship" do not indicate a leaked locale.
 function shipsCatalogValue(file: BundleFile, text: string): boolean {
-	return ['"', "'", "`"].some((quote) => shipsIn(file, quote + text + quote));
+	const escaped = unicodeEscaped(text);
+	return ['"', "'", "`"].some((quote) => {
+		const literal = quote + text + quote;
+		const index = file.text.indexOf(literal);
+		if (index >= 0) {
+			console.error(file.path, file.text.slice(Math.max(0, index - 60), index + literal.length + 60));
+			return true;
+		}
+		return escaped !== text && file.text.includes(quote + escaped + quote);
+	});
 }
 
 function leaksOf(texts: Fixture[], matches = shipsIn): string[] {
